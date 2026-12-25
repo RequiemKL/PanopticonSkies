@@ -305,11 +305,70 @@ double edgeDist = effectiveRadius - distance;
                     }
 
                     // 3. Пики — ПОСЛЕДНИМИ
+                    // === ПИКИ: СЛОИ БЛОКОВ ===
                     for (int i = 1; i <= peakDepth; i++) {
-                        BlockState peakState = (i == peakDepth)
-                                ? Blocks.BLACKSTONE.defaultBlockState()
-                                : Blocks.BASALT.defaultBlockState();
-                        writeBlock(chunk, x, bottomY - i, z, peakState);
+                        int peakY = bottomY - i;
+                        if (peakY < getMinY()) break;
+                        int depthFromPeakBase = i; // 1 = у основания пика, peakDepth = кончик
+                        int depthFromTip = peakDepth - i; // 0 = кончик, peakDepth-1 = основание
+
+                        BlockState peakState;
+                        // Самый низ (кончик): базальт/чернит + редкие руды
+                        if (depthFromTip < 3) {
+                            double rarePick = noise01(worldX * 0.4, worldZ * 0.4, 7777);
+                            if (rarePick > 0.90) {
+                                // 10% — редкая руда в самом низу
+                                double pick = noise01(worldX * 0.5, worldZ * 0.5, 8888);
+                                if (pick > 0.75) peakState = Blocks.DIAMOND_ORE.defaultBlockState();
+                                else if (pick > 0.55) peakState = Blocks.EMERALD_ORE.defaultBlockState();
+                                else if (pick > 0.35) peakState = Blocks.GOLD_ORE.defaultBlockState();
+                                else peakState = Blocks.REDSTONE_ORE.defaultBlockState();
+                            } else {
+                                // Базальт/чернит
+                                double darkPick = noise01(worldX * 0.25, worldZ * 0.25, 999);
+                                if (darkPick > 0.5) peakState = Blocks.BASALT.defaultBlockState();
+                                else peakState = Blocks.BLACKSTONE.defaultBlockState();
+                            }
+                        } else if (depthFromTip < 10) {
+                            // Средняя часть: deepslate + тёмные блоки + руды
+                            double r = noise01(worldX * 0.15, worldZ * 0.15, 55);
+                            double oreNoise = noise01(worldX * 0.35, worldZ * 0.35, 777);
+                            if (oreNoise > 0.92) {
+                                double pick = noise01(worldX * 0.4, worldZ * 0.4, 888);
+                                if (pick > 0.85) peakState = getCreateBlock("zinc_ore");
+                                else if (pick > 0.70) peakState = getCreateBlock("copper_ore");
+                                else if (pick > 0.50) peakState = Blocks.IRON_ORE.defaultBlockState();
+                                else if (pick > 0.30) peakState = Blocks.COAL_ORE.defaultBlockState();
+                                else peakState = Blocks.COPPER_ORE.defaultBlockState();
+                            } else {
+                                if (r < 0.40) peakState = Blocks.DEEPSLATE.defaultBlockState();
+                                else if (r < 0.70) peakState = Blocks.BASALT.defaultBlockState();
+                                else if (r < 0.90) peakState = Blocks.BLACKSTONE.defaultBlockState();
+                                else peakState = Blocks.TUFF.defaultBlockState();
+                            }
+                        } else {
+                            // Верхняя часть пика (у основания): то же, что в горах — 30/30/30/10 + руды
+                            double r = noise01(worldX * 0.15, worldZ * 0.15, 55);
+                            double fleck = noise01(worldX * 0.3, worldZ * 0.3, 123);
+                            double oreNoise = noise01(worldX * 0.35, worldZ * 0.35, 777);
+                            if (oreNoise > 0.92) {
+                                double pick = noise01(worldX * 0.4, worldZ * 0.4, 888);
+                                if (pick > 0.85) peakState = getCreateBlock("zinc_ore");
+                                else if (pick > 0.70) peakState = getCreateBlock("copper_ore");
+                                else if (pick > 0.50) peakState = Blocks.IRON_ORE.defaultBlockState();
+                                else if (pick > 0.30) peakState = Blocks.COAL_ORE.defaultBlockState();
+                                else peakState = Blocks.COPPER_ORE.defaultBlockState();
+                            } else if (fleck > 0.94) {
+                                if (fleck > 0.97) peakState = Blocks.CALCITE.defaultBlockState();
+                                else peakState = Blocks.DIORITE.defaultBlockState();
+                            } else {
+                                if (r < 0.30) peakState = Blocks.STONE.defaultBlockState();
+                                else if (r < 0.60) peakState = Blocks.TUFF.defaultBlockState();
+                                else if (r < 0.90) peakState = Blocks.ANDESITE.defaultBlockState();
+                                else peakState = getCreateBlock("limestone");
+                            }
+                        }
+                        writeBlock(chunk, x, peakY, z, peakState);
                     }
                 }
             }
