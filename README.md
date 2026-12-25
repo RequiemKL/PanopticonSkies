@@ -36,37 +36,36 @@ A custom world generation mod that creates a **floating island archipelago** ins
 
 Status (alpha)
 
-    ☑
-
+    
     Custom ChunkGenerator (IslandChunkGenerator) with manual block placement
-    ☑
+    
 
     Two biomes (divine_plains, borderlands) via IslandBiomeSource
-    ☑
+    
 
     Central hill, plateau, ridged cliffs, irregular coastline
-    ☑
+    
 
     Layered cliffs and peaks (deepslate/basalt/blackstone at bottom, rare ores)
-    ☑
+    
 
     Edge shelf (2-block rim) independent of cliff thickness
-    ☑
+    
 
     Trees via Isekai API (wind-bent oak, old branching oak)
-    ☑
+    
 
     Carvers disabled (no caves cutting the island)
-    □
+    
 
     Other islands in concentric rings (planned)
-    □
+    
 
     Stalactite-like peaks under the whole island (in progress)
-    □
+    
 
     Dungeons / structures (planned, separate servers)
 
 License
 
-All Rights Reserved (for now).
+Apache 2.0
