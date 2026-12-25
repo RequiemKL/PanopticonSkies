@@ -1,0 +1,4 @@
+/tp @a ~ ~ 1000
+/tp @a ~ ~ 100000
+/execute in panopticon_skies:the_island run tp 0 100 0
+/tp 350 100 0
