@@ -1,0 +1,10 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "panopticon_skies:borderlands",
+  "features": [
+    "panopticon_skies:borderlands_oak",
+    "panopticon_skies:borderlands_old_oak",
+    "panopticon_skies:borderlands_grass"
+  ],
+  "step": "vegetal_decoration"
+}

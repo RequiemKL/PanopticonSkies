@@ -1,0 +1,93 @@
+{
+  "feature": {
+    "type": "minecraft:tree",
+    "config": {
+      "trunk_provider": {
+        "type": "minecraft:simple_state_provider",
+        "state": {
+          "Name": "minecraft:oak_log",
+          "Properties": {
+            "axis": "y"
+          }
+        }
+      },
+      "foliage_provider": {
+        "type": "minecraft:simple_state_provider",
+        "state": {
+          "Name": "minecraft:oak_leaves",
+          "Properties": {
+            "distance": "7",
+            "persistent": "false",
+            "waterlogged": "false"
+          }
+        }
+      },
+      "dirt_provider": {
+        "type": "minecraft:simple_state_provider",
+        "state": {
+          "Name": "minecraft:dirt"
+        }
+      },
+      "minimum_size": {
+        "type": "minecraft:two_layers_feature_size",
+        "limit": 2,
+        "lower_size": 0,
+        "upper_size": 2
+      },
+      "trunk_placer": {
+        "type": "minecraft:straight_trunk_placer",
+        "base_height": 4,
+        "height_rand_a": 2,
+        "height_rand_b": 1
+      },
+      "foliage_placer": {
+        "type": "isekai_api:sphere",
+        "radius": 2,
+        "offset": 0,
+        "height": 3,
+        "jitter": 0.35
+      },
+      "decorators": []
+    }
+  },
+  "placement": [
+    {
+      "type": "minecraft:count",
+      "count": 1
+    },
+    {
+      "type": "minecraft:in_square"
+    },
+    {
+      "type": "minecraft:rarity_filter",
+      "chance": 5
+    },
+    {
+      "type": "isekai_api:surface_relative",
+      "anchor": {
+        "type": "isekai_api:world_surface"
+      },
+      "offset": 0
+    },
+    {
+      "type": "minecraft:block_predicate_filter",
+      "predicate": {
+        "type": "minecraft:matching_blocks",
+        "offset": [
+          0,
+          -1,
+          0
+        ],
+        "blocks": [
+          "minecraft:grass_block",
+          "minecraft:dirt",
+          "minecraft:coarse_dirt",
+          "minecraft:podzol"
+        ]
+      }
+    },
+    {
+      "type": "minecraft:biome"
+    }
+  ]
+}

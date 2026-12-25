@@ -1,0 +1,104 @@
+{
+  "feature": {
+    "type": "minecraft:tree",
+    "config": {
+      "trunk_provider": {
+        "type": "minecraft:simple_state_provider",
+        "state": {
+          "Name": "minecraft:oak_log",
+          "Properties": {
+            "axis": "y"
+          }
+        }
+      },
+      "foliage_provider": {
+        "type": "minecraft:simple_state_provider",
+        "state": {
+          "Name": "minecraft:oak_leaves",
+          "Properties": {
+            "distance": "7",
+            "persistent": "false",
+            "waterlogged": "false"
+          }
+        }
+      },
+      "dirt_provider": {
+        "type": "minecraft:simple_state_provider",
+        "state": {
+          "Name": "minecraft:dirt"
+        }
+      },
+      "minimum_size": {
+        "type": "minecraft:two_layers_feature_size",
+        "limit": 2,
+        "lower_size": 0,
+        "upper_size": 2
+      },
+      "trunk_placer": {
+        "type": "isekai_api:branching",
+        "base_height": 3,
+        "height_rand_a": 2,
+        "height_rand_b": 1,
+        "branch_count": 2,
+        "branch_length": {
+          "type": "minecraft:uniform",
+          "min_inclusive": 1,
+          "max_inclusive": 2
+        },
+        "branch_start_offset_from_top": {
+          "type": "minecraft:uniform",
+          "min_inclusive": 0,
+          "max_inclusive": 1
+        }
+      },
+      "foliage_placer": {
+        "type": "isekai_api:sphere",
+        "radius": 2,
+        "offset": 0,
+        "height": 2,
+        "jitter": 0.3
+      },
+      "decorators": []
+    }
+  },
+  "placement": [
+    {
+      "type": "minecraft:count",
+      "count": 1
+    },
+    {
+      "type": "minecraft:in_square"
+    },
+    {
+      "type": "minecraft:rarity_filter",
+      "chance": 13
+    },
+    {
+      "type": "isekai_api:surface_relative",
+      "anchor": {
+        "type": "isekai_api:world_surface"
+      },
+      "offset": 0
+    },
+    {
+      "type": "minecraft:block_predicate_filter",
+      "predicate": {
+        "type": "minecraft:matching_blocks",
+        "offset": [
+          0,
+          -1,
+          0
+        ],
+        "blocks": [
+          "minecraft:grass_block",
+          "minecraft:dirt",
+          "minecraft:coarse_dirt",
+          "minecraft:podzol"
+        ]
+      }
+    },
+    {
+      "type": "minecraft:biome"
+    }
+  ]
+}

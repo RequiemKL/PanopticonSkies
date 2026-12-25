@@ -197,10 +197,41 @@ public class IslandChunkGenerator extends ChunkGenerator {
                         // Чистые скалы
                         currentHeight = (int) cliffHeight;
                         // Толщина падает к краю: 2-3 блока
-                        thickness = (int) Math.max(2, ISLAND_THICKNESS * (1.0 - t));
+                        // Толщина: тонкий край (2 блока) у самой границы, скалы — монолит 30
+                        double edgeDist = effectiveRadius - distance;
+                        if (edgeDist < 10.0) {
+                            thickness = 2;
+                        } else if (isMountain) {
+                            // Скалы: монолит 30 блоков
+                            thickness = 30;
+                        } else {
+                            thickness = (int) Math.max(2, ISLAND_THICKNESS * (1.0 - t));
+                        }
                     }
 
-                    int bottomY = Math.max(getMinY(), currentHeight - thickness);
+                    // Нижняя грань острова: неровная, с выступами вниз (скальные сталактиты)
+                    // Шум определяет, где нижняя грань опускается ниже
+                    double undersideNoise = perlin(worldX * 0.03, worldZ * 0.03, 555)
+                                          + perlin(worldX * 0.08, worldZ * 0.08, 666) * 0.5;
+                    // Нормализуем в 0..1
+                    double undersideFactor = (undersideNoise + 1.5) / 3.0;
+                    undersideFactor = Math.max(0.0, Math.min(1.0, undersideFactor));
+                    // Выступ вниз: до 25 блоков
+                    int undersideDrop = (int) (undersideFactor * 25.0);
+                    // Нижняя грань острова: перевёрнутая гора (пик в центре, уменьшается к краю)
+                    // Плавная перевёрнутая гора: непрерывная функция расстояния
+                    double undersideDepth = 0.0;
+                    if (distance < cliffStart) {
+                        // Плавный спад от 100 в центре до 0 на cliffStart
+                        double f = 1.0 - (distance / cliffStart);
+                        f = f * f * (3.0 - 2.0 * f); // smoothstep
+                        undersideDepth = 100.0 * f;
+                    }
+                    double undersideNoise2 = perlin(worldX * 0.05, worldZ * 0.05, 555) * 8.0
+                        + perlin(worldX * 0.15, worldZ * 0.15, 556) * 6.0
+                        + perlin(worldX * 0.3, worldZ * 0.3, 557) * 4.0
+                        + perlin(worldX * 0.5, worldZ * 0.5, 558) * 2.0;
+                    int bottomY = Math.max(getMinY(), (int) (currentHeight - thickness - undersideDepth + undersideNoise2));
 
                     // 5. Заполняем колонку блоками
                     for (int y = currentHeight; y >= bottomY; y--) {
@@ -277,7 +308,19 @@ public class IslandChunkGenerator extends ChunkGenerator {
                                     else state = getCreateBlock("limestone");
                                 }
                             } else {
-                                state = Blocks.STONE.defaultBlockState();
+                                // Центр/плато: глубокий слой — тёмные блоки
+                                double depthFromBottom = bottomY - y;
+                                if (depthFromBottom < 10) {
+                                    // Самый низ: базальт/чернит
+                                    double darkPick = noise01(worldX * 0.2, worldZ * 0.2, 999);
+                                    if (darkPick > 0.5) state = Blocks.BASALT.defaultBlockState();
+                                    else state = Blocks.BLACKSTONE.defaultBlockState();
+                                } else if (depthFromBottom < 25) {
+                                    // Средняя глубина: deepslate
+                                    state = Blocks.DEEPSLATE.defaultBlockState();
+                                } else {
+                                    state = Blocks.STONE.defaultBlockState();
+                                }
                             }
                         }
                         writeBlock(chunk, x, y, z, state);
@@ -287,6 +330,8 @@ public class IslandChunkGenerator extends ChunkGenerator {
                     for (int y = bottomY - 1; y >= getMinY(); y--) {
                         writeBlock(chunk, x, y, z, Blocks.AIR.defaultBlockState());
                     }
+
+                    
                 }
             }
             return chunk;
@@ -295,6 +340,7 @@ public class IslandChunkGenerator extends ChunkGenerator {
 
     @Override
     public int getBaseHeight(int x, int z, Heightmap.Types type, LevelHeightAccessor level, RandomState random) {
+        System.out.println("BASE_HEIGHT_CALLED: x=" + x + " z=" + z + " type=" + type);
         double distance = Math.sqrt((double) x * x + (double) z * z);
 
         // Неровный круг: эффективный радиус зависит от угла
