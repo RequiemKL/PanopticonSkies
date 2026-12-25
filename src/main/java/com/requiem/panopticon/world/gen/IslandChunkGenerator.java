@@ -40,6 +40,11 @@ public class IslandChunkGenerator extends ChunkGenerator {
     private static final int FALLOFF_START = 350;   // Начало плавного спуска
     private static final int BASE_HEIGHT = 100;     // Высота плато
     private static final int ISLAND_THICKNESS = 40; // Толщина острова (от 60 до 100)
+    private static final int CLIFF_THICKNESS = 30;
+    private static final int EDGE_THICKNESS = 2;
+    private static final double EDGE_FADE = 10.0;
+    private static final double PEAK_MAX_LEN = 90.0;
+    private static final double PEAK_THRESHOLD = 0.58;
 
     public IslandChunkGenerator(BiomeSource biomeSource) {
         super(biomeSource);
@@ -95,32 +100,14 @@ public class IslandChunkGenerator extends ChunkGenerator {
                 for (int z = 0; z < 16; z++) {
                     int worldX = chunkMinX + x;
                     int worldZ = chunkMinZ + z;
-                    
-                    // 1. Вычисляем радиальное расстояние от центра (0,0)
+
                     double distance = Math.sqrt(worldX * worldX + worldZ * worldZ);
 
-                    // 2. Радиальная маска: за пределами 400 блоков — только воздух
-                    if (distance > MAX_RADIUS) {
-                        for (int y = getMinY(); y < getMinY() + getGenDepth(); y++) {
-                            writeBlock(chunk, x, y, z, Blocks.AIR.defaultBlockState());
-                        }
-                        continue;
-                    }
-
-                    // 3. Плавное затухание высоты на краях (от 350 до 400)
-                    double falloff = 1.0;
-                    if (distance > FALLOFF_START) {
-                        falloff = (MAX_RADIUS - distance) / (MAX_RADIUS - FALLOFF_START);
-                    }
-
-                    // 4. Добавляем легкий органический шум для краев, чтобы не было идеального цилиндра
-                    // === НЕРОВНЫЙ КРУГ: эффективный радиус зависит от угла ===
                     double angle = Math.atan2(worldZ, worldX);
                     double effectiveRadius = MAX_RADIUS
                         + 25.0 * Math.sin(angle * 3.0) * 0.5
                         + 15.0 * Math.sin(angle * 5.0 + 1.7) * 0.3;
 
-                    // Если за эффективным радиусом — воздух
                     if (distance > effectiveRadius) {
                         for (int y = getMinY(); y < getMinY() + getGenDepth(); y++) {
                             writeBlock(chunk, x, y, z, Blocks.AIR.defaultBlockState());
@@ -128,156 +115,117 @@ public class IslandChunkGenerator extends ChunkGenerator {
                         continue;
                     }
 
-                    // === ФОРМА: НЕПРЕРЫВНАЯ ФУНКЦИЯ РАССТОЯНИЯ ===
                     double centerRadius = 250.0;
                     double cliffStart = 350.0;
+                    double cliffOnset = 290.0;
 
-                    int currentHeight;
-                    int thickness;
-
-                    // 1. Центральный холм: 0-250, вершина Y=118, подножие Y=100
+                    // 1. Центральный холм
                     double hillHeight = BASE_HEIGHT + 18.0 * Math.cos((distance / centerRadius) * Math.PI / 2);
 
-                    // 2. Плато: 250-350, рандомно холмистый Perlin-рельеф
+                    // 2. Плато
                     double plateauNoise = perlin(worldX * 0.008, worldZ * 0.008, 21) * 7.0
                                         + perlin(worldX * 0.02, worldZ * 0.02, 37) * 3.0;
                     double plateauHeight = BASE_HEIGHT - 5.0 + plateauNoise;
 
-                    // 3. Скалы: случайные пятна по шуму, горы с реалистичной формой
-                    // Шум определяет, где скалы (случайные пятна, нерегулярные)
+                    // 3. Скалы
                     double cliffNoise = perlin(worldX * 0.006, worldZ * 0.006, 7)
                                       + perlin(worldX * 0.012, worldZ * 0.012, 13) * 0.5;
                     double cf = Math.max(0.0, Math.min(1.0, (cliffNoise + 1.5) / 3.0));
-                    // Сглаживаем cf
                     cf = cf * cf * (3.0 - 2.0 * cf);
 
-                    // Горы заходят на подлесок на 60%: начинаются с 290, плавно нарастают к 350
-                    double cliffOnset = 350.0 - 60.0; // 290
                     double t = Math.max(0.0, (distance - cliffOnset) / (effectiveRadius - cliffOnset));
-                    // Плавное нарастание cf от 0 до 1 на участке 290-350
                     double cfRamp = Math.max(0.0, Math.min(1.0, (distance - cliffOnset) / 60.0));
                     cfRamp = cfRamp * cfRamp * (3.0 - 2.0 * cfRamp);
                     cf *= cfRamp;
 
-                    // Гора: высота напрямую управляется ridged-мультифракталом
-                    double mountainProfile = Math.sin(t * Math.PI); // 0 в начале, 1 в середине, 0 в конце
-                    double ridge = ridgedNoise(worldX, worldZ, 7, 0.028, 2.0, 0.62)
-                        + perlin(worldX * 0.15, worldZ * 0.15, 777) * 0.3; // высокочастотная деталь
+                    double mountainProfile = Math.sin(t * Math.PI);
+                    double ridge = ridgedNoise(worldX, worldZ, 5, 0.055, 2.1, 0.55);
+                    ridge = Math.pow(clamp01(ridge), 1.35);
+                    double ridgeDetail = ridgedNoise(worldX, worldZ, 2, 0.16, 2.0, 0.5);
+                    ridge = clamp01(ridge * 0.85 + ridgeDetail * 0.25);
                     double mountainHeight = (BASE_HEIGHT - 10.0)
                         + cf * ridge * 100.0 * mountainProfile;
 
-                    // Открытые площадки: Y≈90 ± 3
                     double openHeight = (BASE_HEIGHT - 10.0)
                         + Math.sin(worldX * 0.02) * Math.cos(worldZ * 0.02) * 3.0;
-
-                    // Смешение горы и площадки по cf
                     double cliffHeight = mountainHeight * cf + openHeight * (1.0 - cf);
 
-                    // === СМЕШЕНИЕ ВЫСОТ НА ГРАНИЦАХ ===
+                    // Смешение высот
+                    int currentHeight;
                     if (distance < centerRadius - 20.0) {
-                        // Чистый центр
                         currentHeight = (int) hillHeight;
-                        thickness = ISLAND_THICKNESS;
                     } else if (distance < centerRadius + 20.0) {
-                        // Переход центр → плато (20 блоков)
                         double blend = (distance - (centerRadius - 20.0)) / 40.0;
-                        blend = blend * blend * (3.0 - 2.0 * blend); // smoothstep
+                        blend = blend * blend * (3.0 - 2.0 * blend);
                         currentHeight = (int) (hillHeight * (1.0 - blend) + plateauHeight * blend);
-                        thickness = ISLAND_THICKNESS;
                     } else if (distance < cliffStart - 20.0) {
-                        // Чистое плато
                         currentHeight = (int) plateauHeight;
-                        thickness = ISLAND_THICKNESS;
                     } else if (distance < cliffStart + 20.0) {
-                        // Переход плато → скалы (20 блоков)
                         double blend = (distance - (cliffStart - 20.0)) / 40.0;
                         blend = blend * blend * (3.0 - 2.0 * blend);
                         currentHeight = (int) (plateauHeight * (1.0 - blend) + cliffHeight * blend);
-                        thickness = ISLAND_THICKNESS;
                     } else {
-                        // Чистые скалы
                         currentHeight = (int) cliffHeight;
-                        // Толщина падает к краю: 2-3 блока
-                        // Толщина: тонкий край (2 блока) у самой границы, скалы — монолит 30
-                        double edgeDist = effectiveRadius - distance;
-                        if (edgeDist < 10.0) {
-                            thickness = 2;
-                        } else if (cf > 0.4 && distance > cliffOnset && currentHeight > 80 && currentHeight < 140) {
-                            // Скалы: край — 2 блока, внутри — монолит 30
-                            double edgeDist2 = effectiveRadius - distance;
-                            if (edgeDist2 < 10.0) {
-                                thickness = 2;
-                            } else {
-                                thickness = 30;
-                            }
-                        } else {
-                            thickness = (int) Math.max(2, ISLAND_THICKNESS * (1.0 - t));
-                        }
                     }
 
-                    // Нижняя грань острова: неровная, с выступами вниз (скальные сталактиты)
-                    // Шум определяет, где нижняя грань опускается ниже
-                    double undersideNoise = perlin(worldX * 0.03, worldZ * 0.03, 555)
-                                          + perlin(worldX * 0.08, worldZ * 0.08, 666) * 0.5;
-                    // Нормализуем в 0..1
-                    double undersideFactor = (undersideNoise + 1.5) / 3.0;
-                    undersideFactor = Math.max(0.0, Math.min(1.0, undersideFactor));
-                    // Выступ вниз: до 25 блоков
-                    int undersideDrop = (int) (undersideFactor * 25.0);
-                    // Нижняя грань острова: перевёрнутая гора (пик в центре, уменьшается к краю)
-                    // Плавная перевёрнутая гора: непрерывная функция расстояния
+                    // ================== ЕДИНЫЙ НИЗ ОСТРОВА ==================
+                    double edgeDist = effectiveRadius - distance;
+                    double edgeFactor = smoothstep(0.0, 10.0, edgeDist);
+
+                    double bodyThickness = lerp(ISLAND_THICKNESS, 30.0, smoothstep(cliffOnset, cliffStart, distance));
+                    bodyThickness = lerp(2.0, bodyThickness, edgeFactor);
+
+                    // Перевёрнутая гора под центром
                     double undersideDepth = 0.0;
                     if (distance < cliffStart) {
-                        // Плавный спад от 100 в центре до 0 на cliffStart
-                        // У края (distance близко к cliffStart) — резкое уменьшение
-                        double f = 1.0 - (distance / cliffStart);
-                        f = f * f * (3.0 - 2.0 * f); // smoothstep
-                        // Дополнительное затухание у края: если distance > cliffStart - 80, уменьшаем
-                        double edgeFade = 1.0;
-                        if (distance > cliffStart - 80.0) {
-                            edgeFade = (cliffStart - distance) / 80.0;
-                            edgeFade = Math.max(0.0, Math.min(1.0, edgeFade));
-                        }
+                        double f = 1.0 - distance / cliffStart;
+                        f = f * f * (3.0 - 2.0 * f);
+                        double edgeFade = (distance > cliffStart - 80.0)
+                                ? clamp01((cliffStart - distance) / 80.0) : 1.0;
                         undersideDepth = 100.0 * f * edgeFade;
                     }
                     double undersideNoise2 = perlin(worldX * 0.05, worldZ * 0.05, 555) * 5.0
-                        + perlin(worldX * 0.15, worldZ * 0.15, 556) * 3.0
-                        + perlin(worldX * 0.3, worldZ * 0.3, 557) * 2.0;
-                    // === ЛОГИКА: СКАЛА МОНОЛИТ + ПИКИ, БЕЗ ТОРЧАНИЯ ===
-                    int bottomY;
-                    if (cf > 0.4 && distance > cliffOnset && currentHeight > 80 && currentHeight < 140) {
-                        // СКАЛЫ: монолит, который заканчивается на уровне начала пиков
-                        // Чем ближе к центру (distance < cliffStart), тем ниже bottomY
-                        // Используем undersideDepth как глубину монолита
-                        // Скалы: тонкий слой 3 блока (как край), пики — отдельно
-                        bottomY = currentHeight - 3;
-                    } else {
-                        // ЦЕНТР/ПЛАТО: обычная логика
-                        bottomY = (int) (currentHeight - thickness - undersideDepth + undersideNoise2);
-                        bottomY = Math.min(bottomY, currentHeight - 2);
-                    }
+                            + perlin(worldX * 0.15, worldZ * 0.15, 556) * 3.0
+                            + perlin(worldX * 0.3,  worldZ * 0.3,  557) * 2.0;
+                    undersideNoise2 *= edgeFactor;
+
+                    int bottomY = (int) Math.round(currentHeight - bodyThickness - undersideDepth + undersideNoise2);
+                    bottomY = Math.min(bottomY, currentHeight - 2);
                     bottomY = Math.max(bottomY, getMinY());
 
-                    // 5. Заполняем колонку блоками
+                    // ================== ПИКИ ==================
+                    double cliffWeight = smoothstep(0.30, 0.60, cf)
+                            * smoothstep(cliffOnset - 10.0, cliffOnset + 20.0, distance);
+
+                    int peakDepth = 0;
+                    if (cliffWeight > 0.01) {
+                        double n = noise01(worldX * 0.18, worldZ * 0.18, 901) * 0.65
+                                 + noise01(worldX * 0.45, worldZ * 0.45, 902) * 0.35;
+                        double spike = clamp01((n - 0.58) / (1.0 - 0.58));
+                        spike = spike * spike;
+                        double envelope = 1.0 - smoothstep(cliffOnset + 20.0, effectiveRadius - 15.0, distance);
+                        peakDepth = (int) (spike * 90.0 * envelope * Math.pow(cliffWeight, 0.7));
+                        peakDepth = Math.max(0, Math.min(peakDepth, bottomY - getMinY() - 1));
+                    }
+
+                    // 1. Воздух ниже острова — ПЕРВЫМ
+                    for (int y = bottomY - 1; y >= getMinY(); y--) {
+                        writeBlock(chunk, x, y, z, Blocks.AIR.defaultBlockState());
+                    }
+
+                    // 2. Тело — МОНОЛИТ
+                    boolean isCenter = distance < 250.0;
+                    boolean isMountain = cf > 0.4 && distance > cliffOnset;
                     for (int y = currentHeight; y >= bottomY; y--) {
                         BlockState state;
-
-                        // === ВЫБОР БЛОКА ПО ЗОНЕ ===
-                        boolean isCenter = distance < 250.0;
-                        boolean isMountain = cf > 0.4 && distance > cliffOnset;
-
                         if (y == currentHeight) {
-                            // Верхний блок
                             if (isCenter) {
                                 state = Blocks.GRASS_BLOCK.defaultBlockState();
                             } else if (isMountain) {
-                                // Верхний слой горы: 30/30/30/10 + вкрапления + руды
                                 double r = noise01(worldX * 0.15, worldZ * 0.15, 55);
                                 double fleck = noise01(worldX * 0.3, worldZ * 0.3, 123);
                                 double oreNoise = noise01(worldX * 0.35, worldZ * 0.35, 777);
-
                                 if (oreNoise > 0.94) {
-                                    // 6% — руда
                                     double pick = noise01(worldX * 0.4, worldZ * 0.4, 888);
                                     if (pick > 0.85) state = getCreateBlock("zinc_ore");
                                     else if (pick > 0.70) state = getCreateBlock("copper_ore");
@@ -285,20 +233,17 @@ public class IslandChunkGenerator extends ChunkGenerator {
                                     else if (pick > 0.30) state = Blocks.COAL_ORE.defaultBlockState();
                                     else state = Blocks.COPPER_ORE.defaultBlockState();
                                 } else if (fleck > 0.92) {
-                                    // 8% — вкрапления
                                     if (fleck > 0.97) state = Blocks.CALCITE.defaultBlockState();
                                     else if (fleck > 0.95) state = Blocks.DIORITE.defaultBlockState();
                                     else if (fleck > 0.93) state = getCreateBlock("asurine");
                                     else state = getCreateBlock("ochrum");
                                 } else {
-                                    // Основа: 30/30/30/10
                                     if (r < 0.30) state = Blocks.STONE.defaultBlockState();
                                     else if (r < 0.60) state = Blocks.TUFF.defaultBlockState();
                                     else if (r < 0.90) state = Blocks.ANDESITE.defaultBlockState();
                                     else state = getCreateBlock("limestone");
                                 }
                             } else {
-                                // 台地/подлесок: ~80% трава, остальное — каменистая земля
                                 double r = noise01(worldX * 0.07, worldZ * 0.07, 77);
                                 if (r > 0.20) state = Blocks.GRASS_BLOCK.defaultBlockState();
                                 else if (r > 0.12) state = Blocks.COARSE_DIRT.defaultBlockState();
@@ -306,82 +251,48 @@ public class IslandChunkGenerator extends ChunkGenerator {
                                 else if (r > 0.03) state = Blocks.PODZOL.defaultBlockState();
                                 else state = getCreateBlock("scoria");
                             }
-                        } else {
-                            // Подповерхностный/глубокий слой
-                            if (isMountain) {
-                                // Внутри горы: 30/30/30/10 + руды + вкрапления
-                                double r = noise01(worldX * 0.15, worldZ * 0.15, 55);
-                                double fleck = noise01(worldX * 0.3, worldZ * 0.3, 123);
-                                double oreNoise = noise01(worldX * 0.35, worldZ * 0.35, 777);
-
-                                if (oreNoise > 0.92) {
-                                    // 8% — руда внутри горы
-                                    double pick = noise01(worldX * 0.4, worldZ * 0.4, 888);
-                                    if (pick > 0.85) state = getCreateBlock("zinc_ore");
-                                    else if (pick > 0.70) state = getCreateBlock("copper_ore");
-                                    else if (pick > 0.50) state = Blocks.IRON_ORE.defaultBlockState();
-                                    else if (pick > 0.30) state = Blocks.COAL_ORE.defaultBlockState();
-                                    else state = Blocks.COPPER_ORE.defaultBlockState();
-                                } else if (fleck > 0.94) {
-                                    // 6% — вкрапления
-                                    if (fleck > 0.97) state = Blocks.CALCITE.defaultBlockState();
-                                    else state = Blocks.DIORITE.defaultBlockState();
-                                } else {
-                                    if (r < 0.30) state = Blocks.STONE.defaultBlockState();
-                                    else if (r < 0.60) state = Blocks.TUFF.defaultBlockState();
-                                    else if (r < 0.90) state = Blocks.ANDESITE.defaultBlockState();
-                                    else state = getCreateBlock("limestone");
-                                }
+                        } else if (isMountain) {
+                            double r = noise01(worldX * 0.15, worldZ * 0.15, 55);
+                            double fleck = noise01(worldX * 0.3, worldZ * 0.3, 123);
+                            double oreNoise = noise01(worldX * 0.35, worldZ * 0.35, 777);
+                            if (oreNoise > 0.92) {
+                                double pick = noise01(worldX * 0.4, worldZ * 0.4, 888);
+                                if (pick > 0.85) state = getCreateBlock("zinc_ore");
+                                else if (pick > 0.70) state = getCreateBlock("copper_ore");
+                                else if (pick > 0.50) state = Blocks.IRON_ORE.defaultBlockState();
+                                else if (pick > 0.30) state = Blocks.COAL_ORE.defaultBlockState();
+                                else state = Blocks.COPPER_ORE.defaultBlockState();
+                            } else if (fleck > 0.94) {
+                                if (fleck > 0.97) state = Blocks.CALCITE.defaultBlockState();
+                                else state = Blocks.DIORITE.defaultBlockState();
                             } else {
-                                // Центр/плато: глубокий слой — тёмные блоки
-                                double depthFromBottom = bottomY - y;
-                                if (depthFromBottom < 10) {
-                                    // Самый низ: базальт/чернит
-                                    double darkPick = noise01(worldX * 0.2, worldZ * 0.2, 999);
-                                    if (darkPick > 0.5) state = Blocks.BASALT.defaultBlockState();
-                                    else state = Blocks.BLACKSTONE.defaultBlockState();
-                                } else if (depthFromBottom < 25) {
-                                    // Средняя глубина: deepslate
-                                    state = Blocks.DEEPSLATE.defaultBlockState();
-                                } else {
-                                    state = Blocks.STONE.defaultBlockState();
-                                }
+                                if (r < 0.30) state = Blocks.STONE.defaultBlockState();
+                                else if (r < 0.60) state = Blocks.TUFF.defaultBlockState();
+                                else if (r < 0.90) state = Blocks.ANDESITE.defaultBlockState();
+                                else state = getCreateBlock("limestone");
+                            }
+                        } else {
+                            int heightAboveBottom = y - bottomY;
+                            if (heightAboveBottom < 10) {
+                                state = noise01(worldX * 0.2, worldZ * 0.2, 999) > 0.5
+                                        ? Blocks.BASALT.defaultBlockState()
+                                        : Blocks.BLACKSTONE.defaultBlockState();
+                            } else if (heightAboveBottom < 25) {
+                                state = Blocks.DEEPSLATE.defaultBlockState();
+                            } else {
+                                state = Blocks.STONE.defaultBlockState();
                             }
                         }
                         writeBlock(chunk, x, y, z, state);
                     }
 
-// === ПИКИ ДЛЯ СКАЛ: крепятся к bottomY, агрессия растёт к центру ===
-                    if (cf > 0.4 && distance > cliffOnset && currentHeight > 80 && currentHeight < 140) {
-                        // Агрессия: чем ближе к центру, тем длиннее пики
-                        double centerFactor = 1.0 - (distance / cliffStart);
-                        centerFactor = Math.max(0.0, Math.min(1.0, centerFactor));
-                        // Острые пики: высокочастотный шум + агрессия к центру
-                        double sharpNoise = perlin(worldX * 0.5, worldZ * 0.5, 999) * 8.0
-                                          + perlin(worldX * 0.3, worldZ * 0.3, 888) * 4.0;
-                        int peakDepth = (int) ((undersideDepth * 0.5 + undersideNoise2 + sharpNoise) * centerFactor);
-                        peakDepth = Math.max(0, peakDepth);
-                        int maxPeak = bottomY - getMinY() - 1;
-                        peakDepth = Math.min(peakDepth, maxPeak);
-                        for (int i = 1; i <= peakDepth; i++) {
-                            int peakY = bottomY - i;
-                            if (peakY < getMinY()) break;
-                            BlockState peakState;
-                            if (i == peakDepth) {
-                                peakState = Blocks.BLACKSTONE.defaultBlockState();
-                            } else {
-                                peakState = Blocks.BASALT.defaultBlockState();
-                            }
-                            writeBlock(chunk, x, peakY, z, peakState);
-                        }
+                    // 3. Пики — ПОСЛЕДНИМИ
+                    for (int i = 1; i <= peakDepth; i++) {
+                        BlockState peakState = (i == peakDepth)
+                                ? Blocks.BLACKSTONE.defaultBlockState()
+                                : Blocks.BASALT.defaultBlockState();
+                        writeBlock(chunk, x, bottomY - i, z, peakState);
                     }
-
-                    // 6. Все, что ниже острова — воздух (эффект парящего острова)
-                    for (int y = bottomY - 1; y >= getMinY(); y--) {
-                        writeBlock(chunk, x, y, z, Blocks.AIR.defaultBlockState());
-                    }
-
-                    
                 }
             }
             return chunk;
@@ -502,5 +413,13 @@ public class IslandChunkGenerator extends ChunkGenerator {
     private static double noise01(double x, double z, int seed) {
         return (perlin(x, z, seed) + 1.0) * 0.5;
     }
+
+
+    private static double clamp01(double v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+    private static double smoothstep(double a, double b, double x) {
+        double t = clamp01((x - a) / (b - a));
+        return t * t * (3.0 - 2.0 * t);
+    }
+    private static double lerp(double a, double b, double t) { return a + (b - a) * t; }
 
 }
