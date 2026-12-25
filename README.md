@@ -32,7 +32,8 @@ A custom world generation mod that creates a **floating island archipelago** ins
 ```bash
 ./gradlew build
 # JAR: build/libs/panopticon_skies-0.1.0-alpha.jar
-'''
+```
+
 Status (alpha)
 
     ☑
