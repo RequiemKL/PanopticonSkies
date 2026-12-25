@@ -161,7 +161,8 @@ public class IslandChunkGenerator extends ChunkGenerator {
 
                     // Гора: высота напрямую управляется ridged-мультифракталом
                     double mountainProfile = Math.sin(t * Math.PI); // 0 в начале, 1 в середине, 0 в конце
-                    double ridge = ridgedNoise(worldX, worldZ, 7, 0.028, 2.0, 0.62);
+                    double ridge = ridgedNoise(worldX, worldZ, 7, 0.028, 2.0, 0.62)
+                        + perlin(worldX * 0.15, worldZ * 0.15, 777) * 0.3; // высокочастотная деталь
                     double mountainHeight = (BASE_HEIGHT - 10.0)
                         + cf * ridge * 100.0 * mountainProfile;
 
@@ -201,9 +202,14 @@ public class IslandChunkGenerator extends ChunkGenerator {
                         double edgeDist = effectiveRadius - distance;
                         if (edgeDist < 10.0) {
                             thickness = 2;
-                        } else if (isMountain) {
-                            // Скалы: монолит 30 блоков
-                            thickness = 30;
+                        } else if (cf > 0.4 && distance > cliffOnset && currentHeight > 80 && currentHeight < 140) {
+                            // Скалы: край — 2 блока, внутри — монолит 30
+                            double edgeDist2 = effectiveRadius - distance;
+                            if (edgeDist2 < 10.0) {
+                                thickness = 2;
+                            } else {
+                                thickness = 30;
+                            }
                         } else {
                             thickness = (int) Math.max(2, ISLAND_THICKNESS * (1.0 - t));
                         }
@@ -223,15 +229,34 @@ public class IslandChunkGenerator extends ChunkGenerator {
                     double undersideDepth = 0.0;
                     if (distance < cliffStart) {
                         // Плавный спад от 100 в центре до 0 на cliffStart
+                        // У края (distance близко к cliffStart) — резкое уменьшение
                         double f = 1.0 - (distance / cliffStart);
                         f = f * f * (3.0 - 2.0 * f); // smoothstep
-                        undersideDepth = 100.0 * f;
+                        // Дополнительное затухание у края: если distance > cliffStart - 80, уменьшаем
+                        double edgeFade = 1.0;
+                        if (distance > cliffStart - 80.0) {
+                            edgeFade = (cliffStart - distance) / 80.0;
+                            edgeFade = Math.max(0.0, Math.min(1.0, edgeFade));
+                        }
+                        undersideDepth = 100.0 * f * edgeFade;
                     }
-                    double undersideNoise2 = perlin(worldX * 0.05, worldZ * 0.05, 555) * 8.0
-                        + perlin(worldX * 0.15, worldZ * 0.15, 556) * 6.0
-                        + perlin(worldX * 0.3, worldZ * 0.3, 557) * 4.0
-                        + perlin(worldX * 0.5, worldZ * 0.5, 558) * 2.0;
-                    int bottomY = Math.max(getMinY(), (int) (currentHeight - thickness - undersideDepth + undersideNoise2));
+                    double undersideNoise2 = perlin(worldX * 0.05, worldZ * 0.05, 555) * 5.0
+                        + perlin(worldX * 0.15, worldZ * 0.15, 556) * 3.0
+                        + perlin(worldX * 0.3, worldZ * 0.3, 557) * 2.0;
+                    // === ЛОГИКА: СКАЛА МОНОЛИТ + ПИКИ, БЕЗ ТОРЧАНИЯ ===
+                    int bottomY;
+                    if (cf > 0.4 && distance > cliffOnset && currentHeight > 80 && currentHeight < 140) {
+                        // СКАЛЫ: монолит, который заканчивается на уровне начала пиков
+                        // Чем ближе к центру (distance < cliffStart), тем ниже bottomY
+                        // Используем undersideDepth как глубину монолита
+                        // Скалы: тонкий слой 3 блока (как край), пики — отдельно
+                        bottomY = currentHeight - 3;
+                    } else {
+                        // ЦЕНТР/ПЛАТО: обычная логика
+                        bottomY = (int) (currentHeight - thickness - undersideDepth + undersideNoise2);
+                        bottomY = Math.min(bottomY, currentHeight - 2);
+                    }
+                    bottomY = Math.max(bottomY, getMinY());
 
                     // 5. Заполняем колонку блоками
                     for (int y = currentHeight; y >= bottomY; y--) {
@@ -324,6 +349,31 @@ public class IslandChunkGenerator extends ChunkGenerator {
                             }
                         }
                         writeBlock(chunk, x, y, z, state);
+                    }
+
+// === ПИКИ ДЛЯ СКАЛ: крепятся к bottomY, агрессия растёт к центру ===
+                    if (cf > 0.4 && distance > cliffOnset && currentHeight > 80 && currentHeight < 140) {
+                        // Агрессия: чем ближе к центру, тем длиннее пики
+                        double centerFactor = 1.0 - (distance / cliffStart);
+                        centerFactor = Math.max(0.0, Math.min(1.0, centerFactor));
+                        // Острые пики: высокочастотный шум + агрессия к центру
+                        double sharpNoise = perlin(worldX * 0.5, worldZ * 0.5, 999) * 8.0
+                                          + perlin(worldX * 0.3, worldZ * 0.3, 888) * 4.0;
+                        int peakDepth = (int) ((undersideDepth * 0.5 + undersideNoise2 + sharpNoise) * centerFactor);
+                        peakDepth = Math.max(0, peakDepth);
+                        int maxPeak = bottomY - getMinY() - 1;
+                        peakDepth = Math.min(peakDepth, maxPeak);
+                        for (int i = 1; i <= peakDepth; i++) {
+                            int peakY = bottomY - i;
+                            if (peakY < getMinY()) break;
+                            BlockState peakState;
+                            if (i == peakDepth) {
+                                peakState = Blocks.BLACKSTONE.defaultBlockState();
+                            } else {
+                                peakState = Blocks.BASALT.defaultBlockState();
+                            }
+                            writeBlock(chunk, x, peakY, z, peakState);
+                        }
                     }
 
                     // 6. Все, что ниже острова — воздух (эффект парящего острова)
