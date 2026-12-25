@@ -42,7 +42,8 @@ public class IslandChunkGenerator extends ChunkGenerator {
     private static final int ISLAND_THICKNESS = 40; // Толщина острова (от 60 до 100)
     private static final int CLIFF_THICKNESS = 30;
     private static final int EDGE_THICKNESS = 2;
-    private static final double EDGE_FADE = 10.0;
+    private static final double EDGE_SHELF = 5.0; // жёсткая полка: 2 блока на 12 колонках
+    private static final double EDGE_RAMP = 30.0;  // плавное утолщение ПОСЛЕ полки
     private static final double PEAK_MAX_LEN = 90.0;
     private static final double PEAK_THRESHOLD = 0.58;
 
@@ -168,12 +169,23 @@ public class IslandChunkGenerator extends ChunkGenerator {
                         currentHeight = (int) cliffHeight;
                     }
 
-                    // ================== ЕДИНЫЙ НИЗ ОСТРОВА ==================
-                    double edgeDist = effectiveRadius - distance;
-                    double edgeFactor = smoothstep(0.0, 10.0, edgeDist);
+                    // Прижимаем верх кромки к общему уровню (Y≈90), иначе тонкие колонки
+                    // на разных высотах дают рваную стену в силуэте
 
-                    double bodyThickness = lerp(ISLAND_THICKNESS, 30.0, smoothstep(cliffOnset, cliffStart, distance));
-                    bodyThickness = lerp(2.0, bodyThickness, edgeFactor);
+                    // ================== ЕДИНЫЙ НИЗ ОСТРОВА ==================
+double edgeDist = effectiveRadius - distance;
+                    double rimNoise = perlin(worldX * 0.09, worldZ * 0.09, 910) * 2.5;
+                    double rimFlat = 0.3 * (1.0 - smoothstep(EDGE_SHELF, EDGE_SHELF + EDGE_RAMP, edgeDist));
+                    currentHeight = (int) Math.round(lerp(currentHeight, BASE_HEIGHT - 10.0 + rimNoise, rimFlat));
+
+                    // Толщина тела (горы)
+                    double bodyThickness = lerp(ISLAND_THICKNESS, CLIFF_THICKNESS,
+                            smoothstep(cliffOnset, cliffStart, distance));
+
+                    // Кромка: smoothstep РОВНО 0 при edgeDist <= EDGE_SHELF,
+                    // поэтому толщина = EDGE_THICKNESS независимо от bodyThickness
+                    double edgeBlend = smoothstep(EDGE_SHELF, EDGE_SHELF + EDGE_RAMP, edgeDist);
+                    bodyThickness = lerp(EDGE_THICKNESS, bodyThickness, edgeBlend);
 
                     // Перевёрнутая гора под центром
                     double undersideDepth = 0.0;
@@ -187,15 +199,14 @@ public class IslandChunkGenerator extends ChunkGenerator {
                     double undersideNoise2 = perlin(worldX * 0.05, worldZ * 0.05, 555) * 5.0
                             + perlin(worldX * 0.15, worldZ * 0.15, 556) * 3.0
                             + perlin(worldX * 0.3,  worldZ * 0.3,  557) * 2.0;
-                    undersideNoise2 *= edgeFactor;
+                    undersideNoise2 *= edgeBlend;
 
                     int bottomY = (int) Math.round(currentHeight - bodyThickness - undersideDepth + undersideNoise2);
                     bottomY = Math.min(bottomY, currentHeight - 2);
                     bottomY = Math.max(bottomY, getMinY());
 
                     // ================== ПИКИ ==================
-                    double cliffWeight = smoothstep(0.30, 0.60, cf)
-                            * smoothstep(cliffOnset - 10.0, cliffOnset + 20.0, distance);
+                    double cliffWeight = smoothstep(cliffOnset - 10.0, cliffOnset + 20.0, distance);
 
                     int peakDepth = 0;
                     if (cliffWeight > 0.01) {
@@ -203,9 +214,16 @@ public class IslandChunkGenerator extends ChunkGenerator {
                                  + noise01(worldX * 0.45, worldZ * 0.45, 902) * 0.35;
                         double spike = clamp01((n - 0.58) / (1.0 - 0.58));
                         spike = spike * spike;
-                        double envelope = 1.0 - smoothstep(cliffOnset + 20.0, effectiveRadius - 15.0, distance);
+                        double envelope = 1.0 - smoothstep(effectiveRadius - 25.0, effectiveRadius - 2.0, distance);
                         peakDepth = (int) (spike * 90.0 * envelope * Math.pow(cliffWeight, 0.7));
-                        peakDepth = Math.max(0, Math.min(peakDepth, bottomY - getMinY() - 1));
+                        // Клыки на полке: ломают «доску», не зависят от envelope
+                    if (edgeDist < EDGE_SHELF + 8.0) {
+                        double fn = noise01(worldX * 0.35, worldZ * 0.35, 905);
+                        int fang = (int) (clamp01((fn - 0.60) / 0.40) * 8.0);
+                        fang = (int) (fang * smoothstep(0.0, 3.0, edgeDist));
+                        peakDepth = Math.max(peakDepth, fang);
+                    }
+                    peakDepth = Math.max(0, Math.min(peakDepth, bottomY - getMinY() - 1));
                     }
 
                     // 1. Воздух ниже острова — ПЕРВЫМ
