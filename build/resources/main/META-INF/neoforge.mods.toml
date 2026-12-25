@@ -1,11 +1,11 @@
 modLoader="javafml"
 loaderVersion="[4,)"
 license="All-Rights-Reserved"
-issueTrackerURL="https://github.com/requiem/panopticon-skies/issues"
+issueTrackerURL="https://github.com/RequiemKL/PanopticonSkies/issues"
 
 [[mods]]
 modId="panopticon_skies"
-version="1.0.0"
+version="0.1.0-alpha"
 displayName="Panopticon Skies"
 authors="Requiem"
 description='''SAO-inspired floating island archipelago with industrial magic aesthetics'''
